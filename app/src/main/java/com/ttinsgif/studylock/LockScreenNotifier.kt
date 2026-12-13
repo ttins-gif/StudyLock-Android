@@ -101,6 +101,7 @@ object LockScreenNotifier {
 
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTIFICATION_ID, notification)
+        StudyLockWidgetProvider.updateAll(context, state)
     }
 
     fun scheduleMidnightRefresh(context: Context) {
