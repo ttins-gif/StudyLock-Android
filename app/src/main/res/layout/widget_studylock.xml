@@ -54,10 +54,21 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:lineSpacingExtra="3dp"
-        android:maxLines="5"
+        android:maxLines="4"
         android:text="Đang tải lịch hôm nay..."
         android:textColor="#F8FAFC"
-        android:textSize="13sp" />
+        android:textSize="12.5sp" />
+
+    <TextView
+        android:id="@+id/widget_tomorrow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:textColor="#93C5FD"
+        android:textSize="12sp"
+        android:textStyle="bold" />
 
     <TextView
         android:id="@+id/widget_deadline"
