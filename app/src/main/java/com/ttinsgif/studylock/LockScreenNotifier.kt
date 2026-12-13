@@ -42,12 +42,20 @@ object LockScreenNotifier {
     fun showOrUpdate(context: Context, state: ScheduleState) {
         ensureChannel(context)
         val today = LocalDate.now()
+        val tomorrow = today.plusDays(1)
         val weekday = ClassSession.vnWeekday(today)
+        val tomorrowWeekday = ClassSession.vnWeekday(tomorrow)
         val dateLabel = "${ClassSession.weekdayLabel(weekday)}, ${today.format(DateTimeFormatter.ofPattern("dd/MM"))}"
 
-        val todayExams = state.exams.filter { it.isToday(today) }.sortedBy { it.startTime }
+        // Exams within next 7 days (0..7), auto-hidden once past!
+        val upcomingExams7d = state.exams
+            .filter { (it.daysUntil(today) ?: -1L) in 0L..7L }
+            .sortedWith(compareBy({ it.date }, { it.startTime }))
         val todayClasses = state.classes
             .filter { it.weekday == weekday && it.isActiveOn(today) }
+            .sortedBy { it.startMinutes() }
+        val tomorrowClasses = state.classes
+            .filter { it.weekday == tomorrowWeekday && it.isActiveOn(tomorrow) }
             .sortedBy { it.startMinutes() }
         val nextDeadline = state.deadlines.firstOrNull { !it.isCompleted }
         val quote = DailyQuotes.forDate(today)
@@ -55,9 +63,11 @@ object LockScreenNotifier {
         // Custom sleek AMOLED Widget-style card for Xiaomi 13 Ultra Lock Screen
         val customView = RemoteViews(context.packageName, R.layout.widget_studylock).apply {
             setTextViewText(R.id.widget_date, "📅 $dateLabel")
-            if (todayExams.isNotEmpty()) {
-                val examText = todayExams.joinToString("\n") {
-                    "🚨 THI ${it.startTime}: ${it.subject} (${it.room})"
+            if (upcomingExams7d.isNotEmpty()) {
+                val examText = upcomingExams7d.take(2).joinToString("\n") { ex ->
+                    val d = ex.daysUntil(today) ?: 0L
+                    if (d == 0L) "🚨 THI HÔM NAY ${ex.startTime}: ${ex.subject} (${ex.room})"
+                    else "⚠️ CÒN ${d} NGÀY THI (${ex.displayDate().take(5)} ${ex.startTime}): ${ex.subject} (${ex.room})"
                 }
                 setTextViewText(R.id.widget_exam, examText)
                 setViewVisibility(R.id.widget_exam, View.VISIBLE)
@@ -67,11 +77,20 @@ object LockScreenNotifier {
 
             if (todayClasses.isNotEmpty()) {
                 val classText = todayClasses.joinToString("\n") {
-                    "• ${it.startTime}-${it.endTime} | ${it.subject} (${it.room})"
+                    "• Hôm nay ${it.startTime}-${it.endTime} | ${it.subject} (${it.room})"
                 }
                 setTextViewText(R.id.widget_classes, classText)
             } else {
                 setTextViewText(R.id.widget_classes, "☀️ Hôm nay không có tiết học")
+            }
+
+            val tomorrowLabel = ClassSession.weekdayLabel(tomorrowWeekday)
+            if (tomorrowClasses.isNotEmpty()) {
+                val first = tomorrowClasses.first()
+                val more = if (tomorrowClasses.size > 1) " (+${tomorrowClasses.size - 1} môn)" else ""
+                setTextViewText(R.id.widget_tomorrow, "⏭️ Ngày mai ($tomorrowLabel): ${first.startTime} ${first.subject} (${first.room})$more")
+            } else {
+                setTextViewText(R.id.widget_tomorrow, "⏭️ Ngày mai ($tomorrowLabel): Nghỉ (không có tiết)")
             }
 
             if (nextDeadline != null) {
@@ -85,7 +104,8 @@ object LockScreenNotifier {
         }
 
         val collapsedTitle = when {
-            todayExams.isNotEmpty() -> "🚨 THI HÔM NAY • ${todayExams.first().subject}"
+            upcomingExams7d.any { it.isToday(today) } -> "🚨 THI HÔM NAY • ${upcomingExams7d.first().subject}"
+            upcomingExams7d.isNotEmpty() -> "⚠️ Còn ${upcomingExams7d.first().daysUntil(today)} ngày thi • ${upcomingExams7d.first().subject}"
             todayClasses.isNotEmpty() -> "📚 $dateLabel • ${todayClasses.size} môn học"
             else -> "✨ $dateLabel • Hôm nay rảnh"
         }
@@ -103,7 +123,7 @@ object LockScreenNotifier {
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setCustomContentView(customView)
             .setCustomBigContentView(customView)
-            .setColor(if (todayExams.isNotEmpty()) Color.parseColor("#EF4444") else Color.parseColor("#6366F1"))
+            .setColor(if (upcomingExams7d.isNotEmpty()) Color.parseColor("#EF4444") else Color.parseColor("#6366F1"))
             .setOngoing(true)
             .setSilent(true)
             .setOnlyAlertOnce(true)
