@@ -8,27 +8,31 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
+import android.view.View
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Calendar
 
 object LockScreenNotifier {
-    private const val CHANNEL_ID = "studylock_lockscreen_silent"
+    // New channel ID for Xiaomi HyperOS / MIUI: IMPORTANCE_DEFAULT (required to show on HyperOS Lock Screen)
+    // while explicitly disabling sound & vibration so it stays 100% silent!
+    private const val CHANNEL_ID = "studylock_hyperos_lockscreen_v2"
     private const val NOTIFICATION_ID = 1001
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            // IMPORTANCE_LOW = Always visible on Lock Screen & Shade, 100% SILENT (no annoying sound!)
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Lịch học & Lịch thi Màn hình khóa (Im lặng)",
-                NotificationManager.IMPORTANCE_LOW
+                "StudyLock Màn hình khóa (HyperOS - Im lặng)",
+                NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Ghim gọn lịch học, lịch thi hôm nay, deadline và câu động lực lên màn hình khóa."
+                description = "Hiển thị thẻ Widget lịch học, lịch thi, deadline & quote trên Màn hình khóa Xiaomi 13 Ultra (không âm thanh)."
                 setSound(null, null)
                 enableVibration(false)
+                enableLights(false)
                 lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
             }
             nm.createNotificationChannel(channel)
@@ -48,37 +52,43 @@ object LockScreenNotifier {
         val nextDeadline = state.deadlines.firstOrNull { !it.isCompleted }
         val quote = DailyQuotes.forDate(today)
 
-        // Clean, scannable Collapsed Header
-        val title = when {
+        // Custom sleek AMOLED Widget-style card for Xiaomi 13 Ultra Lock Screen
+        val customView = RemoteViews(context.packageName, R.layout.widget_studylock).apply {
+            setTextViewText(R.id.widget_date, "📅 $dateLabel")
+            if (todayExams.isNotEmpty()) {
+                val examText = todayExams.joinToString("\n") {
+                    "🚨 THI ${it.startTime}: ${it.subject} (${it.room})"
+                }
+                setTextViewText(R.id.widget_exam, examText)
+                setViewVisibility(R.id.widget_exam, View.VISIBLE)
+            } else {
+                setViewVisibility(R.id.widget_exam, View.GONE)
+            }
+
+            if (todayClasses.isNotEmpty()) {
+                val classText = todayClasses.joinToString("\n") {
+                    "• ${it.startTime}-${it.endTime} | ${it.subject} (${it.room})"
+                }
+                setTextViewText(R.id.widget_classes, classText)
+            } else {
+                setTextViewText(R.id.widget_classes, "☀️ Hôm nay không có tiết học")
+            }
+
+            if (nextDeadline != null) {
+                setTextViewText(R.id.widget_deadline, "⏰ Deadline: ${nextDeadline.title} (${nextDeadline.dueDate})")
+                setViewVisibility(R.id.widget_deadline, View.VISIBLE)
+            } else {
+                setViewVisibility(R.id.widget_deadline, View.GONE)
+            }
+
+            setTextViewText(R.id.widget_quote, "✨ “$quote”")
+        }
+
+        val collapsedTitle = when {
             todayExams.isNotEmpty() -> "🚨 THI HÔM NAY • ${todayExams.first().subject}"
             todayClasses.isNotEmpty() -> "📚 $dateLabel • ${todayClasses.size} môn học"
-            else -> "✨ $dateLabel • Hôm nay không có tiết"
+            else -> "✨ $dateLabel • Hôm nay rảnh"
         }
-
-        val summaryText = when {
-            todayExams.isNotEmpty() -> "${todayExams.first().startTime} • ${todayExams.first().room}"
-            todayClasses.isNotEmpty() -> {
-                val c = todayClasses.first()
-                "${c.startTime}-${c.endTime} • ${c.subject} (${c.room})"
-            }
-            else -> "“$quote”"
-        }
-
-        // Clean, structured Expanded Lock Screen Card (InboxStyle)
-        val inbox = NotificationCompat.InboxStyle()
-            .setBigContentTitle(title)
-            .setSummaryText("StudyLock • AT23N02")
-
-        todayExams.forEach { exam ->
-            inbox.addLine("🚨 THI ${exam.startTime} | ${exam.subject} (${exam.room})")
-        }
-        todayClasses.forEach { cls ->
-            inbox.addLine("• ${cls.startTime}-${cls.endTime} | ${cls.subject} (${cls.room})")
-        }
-        if (nextDeadline != null) {
-            inbox.addLine("⏰ Deadline: ${nextDeadline.title} (${nextDeadline.dueDate})")
-        }
-        inbox.addLine("✨ “$quote”")
 
         val openIntent = PendingIntent.getActivity(
             context,
@@ -89,13 +99,16 @@ object LockScreenNotifier {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
-            .setContentTitle(title)
-            .setContentText(summaryText)
-            .setStyle(inbox)
+            .setContentTitle(collapsedTitle)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(customView)
+            .setCustomBigContentView(customView)
             .setColor(if (todayExams.isNotEmpty()) Color.parseColor("#EF4444") else Color.parseColor("#6366F1"))
             .setOngoing(true)
             .setSilent(true)
+            .setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(openIntent)
             .build()
 
