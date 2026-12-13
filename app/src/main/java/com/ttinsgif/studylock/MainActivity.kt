@@ -189,9 +189,15 @@ fun TodayTab(
     onPinLockScreen: () -> Unit
 ) {
     val today = LocalDate.now()
+    val tomorrow = today.plusDays(1)
     val vnDay = ClassSession.vnWeekday(today)
-    val todayExams = state.exams.filter { it.isToday(today) }.sortedBy { it.startTime }
+    val tomorrowVnDay = ClassSession.vnWeekday(tomorrow)
+    val upcomingExams7d = state.exams
+        .filter { (it.daysUntil(today) ?: -1L) in 0L..7L }
+        .sortedWith(compareBy({ it.date }, { it.startTime }))
     val todayClasses = state.classes.filter { it.weekday == vnDay && it.isActiveOn(today) }
+        .sortedBy { it.startMinutes() }
+    val tomorrowClasses = state.classes.filter { it.weekday == tomorrowVnDay && it.isActiveOn(tomorrow) }
         .sortedBy { it.startMinutes() }
 
     LazyColumn(
@@ -223,8 +229,8 @@ fun TodayTab(
             }
         }
 
-        // 2. Exam Today Banner (High contrast red-orange)
-        if (todayExams.isNotEmpty()) {
+        // 2. Upcoming Exams within 7 Days Banner (continuous until exam day passes!)
+        if (upcomingExams7d.isNotEmpty()) {
             item {
                 Box(
                     modifier = Modifier
@@ -235,12 +241,14 @@ fun TodayTab(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "🚨 LỊCH THI HÔM NAY",
+                            "🚨 LỊCH THI TRONG 7 NGÀY TỚI",
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.sp,
                             color = Color.White
                         )
-                        todayExams.forEach { exam ->
+                        upcomingExams7d.forEach { exam ->
+                            val d = exam.daysUntil(today) ?: 0L
+                            val badge = if (d == 0L) "HÔM NAY" else "CÒN $d NGÀY"
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -248,8 +256,8 @@ fun TodayTab(
                                     .background(Color.Black.copy(alpha = 0.22f))
                                     .padding(12.dp)
                             ) {
-                                Text(exam.subject, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
-                                Text("🕒 ${exam.startTime} - ${exam.endTime} • 📍 ${exam.room}", fontSize = 13.sp, color = Color.White.copy(alpha = 0.92f))
+                                Text("[$badge] ${exam.subject}", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White)
+                                Text("📅 ${exam.displayDate()} • 🕒 ${exam.startTime}-${exam.endTime} • 📍 ${exam.room}", fontSize = 13.sp, color = Color.White.copy(alpha = 0.92f))
                                 if (exam.note.isNotBlank()) {
                                     Text(exam.note, fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
                                 }
@@ -312,6 +320,26 @@ fun TodayTab(
             items(todayClasses) { cls ->
                 ClassCard(cls)
             }
+        }
+
+        // 5. Tomorrow's Schedule Preview
+        item {
+            val tomorrowLabel = ClassSession.weekdayLabel(tomorrowVnDay)
+            Text("Ngày mai ($tomorrowLabel)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        }
+        if (tomorrowClasses.isEmpty()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF151B2B))
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("⏭️ Ngày mai nghỉ (không có tiết học)", color = Color(0xFF93C5FD), fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        } else {
+            items(tomorrowClasses) { cls -> ClassCard(cls) }
         }
     }
 }
